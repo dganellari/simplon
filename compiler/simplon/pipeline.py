@@ -93,7 +93,7 @@ class Pipeline:
     def key(self, tools, binding):
         spec = [self.operation, [(p.stage, p.name) for p in self.passes],
                 binding, tools.identity, _IMPLEMENTATION]
-        key = "cscs-kernels:" + digest(json.dumps(spec, sort_keys=True))
+        key = "simplon:" + digest(json.dumps(spec, sort_keys=True))
         return key, digest(key)
 
 

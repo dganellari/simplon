@@ -1,8 +1,8 @@
-limmat
+Simplon
 Copyright (c) 2026, ETH Zurich (Swiss National Supercomputing Centre, CSCS)
 Licensed under the BSD 3-Clause License (see LICENSE).
 
-experiments/glm53-prefill-ir/tma_kernel.py is derived from vLLM 0.31.0
+kernels/tma_kernel.py is derived from vLLM 0.31.0
 (https://github.com/vllm-project/vllm), Copyright contributors to the vLLM
 project, and is licensed under the Apache License, Version 2.0
 (https://www.apache.org/licenses/LICENSE-2.0). Its SPDX header is kept.

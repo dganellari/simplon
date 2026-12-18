@@ -10,9 +10,9 @@ import unittest
 HERE = Path(__file__).resolve().parent
 OPT = Path(os.environ.get("TMA_OPT", HERE / ".local/tma-scale-opt"))
 LOWER = os.environ.get("TMA_LOWER")
-REVIEWS = Path(os.environ.get("SCALE_REVIEWS", HERE.parents[2] / "reviews"))
-VECTOR = REVIEWS / "prefill-ir/4075552-vector"
-SCALAR = REVIEWS / "prefill-ir/4075552-TS"
+VECTOR = Path(os.getenv("SIMPLON_VECTOR", HERE / ".local/vector"))
+SCALAR = Path(os.getenv("SIMPLON_SCALAR", HERE / ".local/scalar"))
+HAVE_IR = VECTOR.is_dir() and SCALAR.is_dir()
 FLAG = "--tt-specialize-tma-scale"
 SCALAR_LOAD = re.compile(r"tt.load %\w+ : !tt.ptr<f32>")
 
@@ -45,6 +45,7 @@ def fixture(width=64, group=128, origin=None):
     return s
 
 
+@unittest.skipUnless(os.getenv("TMA_OPT") or OPT.is_file(), "Build the TMA optimizer first")
 class ScaleProof(unittest.TestCase):
     def check_case(self, text, flag, expected):
         original = run(text)
@@ -99,8 +100,8 @@ class ScaleProof(unittest.TestCase):
             self.check_case(fixture(origin=expr), specialize(256, 32, 4, 1, 2), False)
 
     def test_real_last_group_and_both_projections(self):
-        if not VECTOR.exists():
-            self.skipTest("Private job 4075552 unavailable")
+        if not HAVE_IR:
+            self.skipTest("Set SIMPLON_VECTOR and SIMPLON_SCALAR to recorded IR directories")
         tv = (VECTOR / "TV.ttir").read_text()
         self.check_case(tv, specialize(1024, 43744, 5472), True)
         for n in (1024, 4096):
@@ -113,7 +114,7 @@ class ScaleProof(unittest.TestCase):
         self.check_case((VECTOR / "PV.ttir").read_text(), specialize(1024, 43744, 5472), False)
         self.check_case((SCALAR / "fused_moe_kernel.ttir").read_text(), specialize(1024, 43744, 5472), False)
 
-    @unittest.skipUnless(LOWER and VECTOR.exists(), "Set TMA_LOWER and provide the 4075552 IR")
+    @unittest.skipUnless(LOWER and HAVE_IR, "Set TMA_LOWER and provide the recorded IR")
     def test_sm90_pipeline(self):
         tv = (VECTOR / "TV.ttir").read_text()
         before = run(tv, "--sm90-ttgir", binary=LOWER)

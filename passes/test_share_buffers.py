@@ -8,8 +8,8 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 OPT = os.environ.get("SCALE_OPT", str(HERE / ".local/uniform-scale-opt"))
-REVIEWS = Path(os.environ.get("SCALE_REVIEWS", HERE.parents[2] / "reviews"))
-PROBE = REVIEWS / "uniform-scale/4200350"
+PROBE = Path(os.getenv("SIMPLON_PROBE", HERE / ".local/probe"))
+REFERENCE = Path(os.getenv("SIMPLON_REFERENCE", HERE / ".local/reference"))
 FLAG = "--ttg-share-branch-buffers"
 
 
@@ -20,7 +20,8 @@ def optimize(text, *flags):
     return proc.stdout
 
 
-@unittest.skipUnless((PROBE / "separate.ttgir").exists(), "Set SCALE_REVIEWS to the recorded GPU IR")
+@unittest.skipUnless((PROBE / "separate.ttgir").exists() and REFERENCE.is_dir(),
+                     "Set SIMPLON_PROBE and SIMPLON_REFERENCE to recorded GPU IR directories")
 class ShareBuffers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -28,7 +29,7 @@ class ShareBuffers(unittest.TestCase):
         cls.measured = (PROBE / "shared.ttgir").read_text()
 
     def test_probe(self):
-        self.assertEqual(self.original, (REVIEWS / "uniform-scale/4200211/guarded.ttgir").read_text())
+        self.assertEqual(self.original, (REFERENCE / "guarded.ttgir").read_text())
         self.assertEqual(self.original.count("ttg.local_alloc "), 4)
         result = optimize(self.original, FLAG)
         self.assertEqual(result.count("ttg.local_alloc "), 2)
@@ -69,7 +70,7 @@ class ShareBuffers(unittest.TestCase):
         self.assertEqual(optimize(changed), optimize(changed, FLAG))
 
     def test_unbranched(self):
-        text = (REVIEWS / "uniform-scale/4200211/mlir.ttgir").read_text()
+        text = (REFERENCE / "mlir.ttgir").read_text()
         self.assertEqual(optimize(text), optimize(text, FLAG))
 
 

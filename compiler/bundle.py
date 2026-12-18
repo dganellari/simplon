@@ -6,27 +6,26 @@ from hashlib import sha256
 from pathlib import Path
 import shutil
 import subprocess
-from cscs_kernels.vllm import KERNEL
+from simplon.vllm import KERNEL
 
 HERE = Path(__file__).resolve().parent
 ARM64 = "9bd4629a4ed7137eccf6234aedf6678642dab34060b175e74e6c7df481506dd7"
 
 
-def package(out, experiments):
-    binary = experiments / "glm53-uniform-scale/registered/.local/tma-scale-opt-linux-arm64"
-    kernel = experiments / "glm53-prefill-ir/tma_kernel.py"
-    for source, expected in [(binary, ARM64), (kernel, KERNEL)]:
+def package(out, optimizer):
+    kernel = HERE.parent / "kernels/tma_kernel.py"
+    for source, expected in [(optimizer, ARM64), (kernel, KERNEL)]:
         if sha256(source.read_bytes()).hexdigest() != expected:
             raise ValueError("Unrecognized input " + source.name)
     out.mkdir(exist_ok=True, parents=True)
     if any(out.iterdir()):
         raise ValueError("Use an empty staging directory")
-    dest = out / "cscs_kernels"
+    dest = out / "simplon"
     dest.mkdir()
     for filename in ("__init__.py", "pipeline.py", "moe.py", "vllm.py", "triton_backend.py"):
-        shutil.copyfile(HERE / "cscs_kernels" / filename, dest / filename)
+        shutil.copyfile(HERE / "simplon" / filename, dest / filename)
     shutil.copyfile(kernel, dest / kernel.name)
-    shutil.copyfile(binary, dest / "tma-scale-opt")
+    shutil.copyfile(optimizer, dest / "tma-scale-opt")
     (dest / "tma-scale-opt").chmod(0o700)
     for filename in ("check.py", "check.sbatch"):
         shutil.copyfile(HERE / "benchmarks" / filename, out / filename)
@@ -43,6 +42,7 @@ def package(out, experiments):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("out", type=Path)
-    parser.add_argument("--experiments", type=Path, default=HERE.parent / "experiments")
+    parser.add_argument("--optimizer", type=Path,
+                        default=HERE.parent / "passes/.local/tma-scale-opt-linux-arm64")
     args = parser.parse_args()
-    package(args.out, args.experiments)
+    package(args.out, args.optimizer)

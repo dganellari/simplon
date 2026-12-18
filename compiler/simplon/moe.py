@@ -9,7 +9,7 @@ from .pipeline import Declined, Pipeline, Verifier, digest
 
 # Canonical tma-scale-opt output, excluding debug locations. The V input uses
 # vector scales. C is the compiler result. T is the manual scalar control.
-# Reproduce every pin with the replay command and the 4201625 archive.
+# Reproduce every pin with the replay command and the recorded IR archive.
 PINS = {
     "w13": {
         "V": ("1eee5921fe3ff2d15115dac3a0ab083f3a68683f9849884ee11921fc5249f6e1",

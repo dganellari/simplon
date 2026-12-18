@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 HERE = Path(__file__).resolve().parent
-OPT = os.environ["SCALE_OPT"]
+OPT = os.environ.get("SCALE_OPT", HERE / ".local/uniform-scale-opt")
 CAPTURE = Path(os.environ["SCALE_CAPTURE"]) if os.getenv("SCALE_CAPTURE") else None
 DENSE = (HERE / "dense.ttir").read_text()
 FLAG = "--tt-version-uniform-scale"
@@ -29,6 +29,7 @@ def specialize(text, pid, columns, group):
     return text
 
 
+@unittest.skipUnless(os.getenv("SCALE_OPT") or Path(OPT).is_file(), "Build uniform-scale-opt first")
 class RegisteredPass(unittest.TestCase):
     def test_dynamic_group(self):
         out = optimize(DENSE, FLAG)

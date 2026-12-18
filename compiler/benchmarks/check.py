@@ -6,8 +6,8 @@ from importlib import import_module
 import json
 from pathlib import Path
 
-from cscs_kernels import wrap
-from cscs_kernels.vllm import CONFIG, VERSIONS
+from simplon import wrap
+from simplon.vllm import CONFIG, VERSIONS
 
 
 def check(scales, layout, report, save):
