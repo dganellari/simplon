@@ -1,0 +1,35 @@
+// Standalone regression for the dense FP8 scale-address pattern.
+module {
+  tt.func private @dense(%ptr: !tt.ptr<f32>, %id: i32, %columns: i32,
+      %group: i32, %step: i32, %limit: i32, %a: tensor<16x32xf8E4M3FN>,
+      %b: tensor<32x64xf8E4M3FN>) -> tensor<16x64xf32> {
+    %zero = arith.constant 0 : i32
+    %one = arith.constant 1 : i32
+    %width = arith.constant 64 : i32
+    %init = arith.constant dense<0.0> : tensor<16x64xf32>
+    %origin = arith.muli %id, %width : i32
+    %x = tt.splat %origin : i32 -> tensor<64xi32>
+    %lanes = tt.make_range {start = 0 : i32, end = 64 : i32} : tensor<64xi32>
+    %sum = arith.addi %x, %lanes : tensor<64xi32>
+    %n = tt.splat %columns : i32 -> tensor<64xi32>
+    %q = tt.splat %group : i32 -> tensor<64xi32>
+    %s = tt.splat %step : i32 -> tensor<64xi32>
+    %wrap = arith.remsi %sum, %n : tensor<64xi32>
+    %groups = arith.divsi %wrap, %q : tensor<64xi32>
+    %offset = arith.muli %groups, %s : tensor<64xi32>
+    %base = tt.splat %ptr : !tt.ptr<f32> -> tensor<64x!tt.ptr<f32>>
+    %start = tt.addptr %base, %offset : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
+    %result = scf.for %k = %zero to %limit step %one iter_args(%acc = %init) -> tensor<16x64xf32> : i32 {
+      %i = tt.splat %k : i32 -> tensor<64xi32>
+      %p = tt.addptr %start, %i : tensor<64x!tt.ptr<f32>>, tensor<64xi32>
+      %scl = tt.load %p : tensor<64x!tt.ptr<f32>>
+      %row = tt.expand_dims %scl {axis = 0 : i32} : tensor<64xf32> -> tensor<1x64xf32>
+      %scales = tt.broadcast %row : tensor<1x64xf32> -> tensor<16x64xf32>
+      %prod = tt.dot %a, %b, %init, inputPrecision = tf32 : tensor<16x32xf8E4M3FN> * tensor<32x64xf8E4M3FN> -> tensor<16x64xf32>
+      %term = arith.mulf %prod, %scales : tensor<16x64xf32>
+      %next = arith.addf %acc, %term : tensor<16x64xf32>
+      scf.yield %next : tensor<16x64xf32>
+    }
+    tt.return %result : tensor<16x64xf32>
+  }
+}
