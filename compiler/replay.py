@@ -5,7 +5,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
-from cscs_kernels import Projection, Tools, plan
+from simplon import Projection, Tools, plan
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = [("vector", "original")] + [
@@ -39,8 +39,8 @@ def replay(archive, tools):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--archive", type=Path, default=ROOT / "reviews/tma-scale/4201625")
-    parser.add_argument("--tools", type=Path, default=ROOT / "experiments/glm53-uniform-scale/registered/.local")
+    parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--tools", type=Path, default=ROOT / "passes/.local")
     args = parser.parse_args()
     tools = Tools(args.tools / "tma-scale-opt", args.tools / "tma-lower")
     print("Host replay only. Columns show TTGIR sites per kernel.")

@@ -18,8 +18,8 @@ vLLM caller
 ```
 
 [Architecture decision](docs/decisions/0001-compiler-boundary.md) ·
-[Shared pipeline](cscs_kernels/pipeline.py) ·
-[Adapter](cscs_kernels/vllm.py) ·
+[Shared pipeline](simplon/pipeline.py) ·
+[Adapter](simplon/vllm.py) ·
 [GPU correctness check](benchmarks/check.py)
 
 ## Use the packaged operation
@@ -30,7 +30,7 @@ The adapter is explicit. It does not install a global replacement in vLLM.
 
 ```python
 from importlib import import_module
-from cscs_kernels import wrap
+from simplon import wrap
 
 moe = import_module("vllm.model_executor.layers.fused_moe.fused_moe")
 stock = moe.invoke_fused_moe_triton_kernel
@@ -67,33 +67,40 @@ buffers. Device data is never copied back for dispatch decisions.
 
 ## Reproduce locally
 
-Run from this directory.
+From this directory, run the package tests with Python 3.10 or newer.
 
 ```bash
-python3 -B replay.py
 python3 -B -m unittest discover -s tests -v
 ```
 
-The replay requires a recorded GH200 IR archive, which is not part of this
-repository, and the two host tools built from
-[the registered passes](../experiments/glm53-uniform-scale/registered/README.md)
-in experiments/glm53-uniform-scale/registered/.local. Without them the
-corresponding tests skip. It verifies the input
-files against the recorded hashes, reruns the scale pass, compares both
-pre-store stages with the archived native IR and verifies all 14 final
-combinations. The tests also compare all four manual-scale store variants
-with the [original store experiment](../experiments/glm53-moe-store/README.md).
-Some tests skip when private data or host tools are absent. The callback
-tests simulate the runtime with the real MLIR tools. These checks stop before
-PTX generation and GPU execution.
+For host replay, supply a GH200 IR archive and the
+[pass tools](../passes/README.md). The archive is external to this repository.
+The tools directory must contain `tma-scale-opt` and `tma-lower`.
+
+```bash
+export SIMPLON_ARCHIVE=/path/to/ir-archive
+export SIMPLON_TOOLS=/path/to/host-tools
+python3 -B replay.py --archive "$SIMPLON_ARCHIVE" --tools "$SIMPLON_TOOLS"
+python3 -B -m unittest discover -s tests -v
+```
+
+Replay checks the input hashes, compares the two stages before store
+rewriting with the recorded IR and verifies all 14 final combinations.
+The tests can also check four manual-scale store variants against an external
+reference. Set `SIMPLON_STORE_PATH` to the Python search path for
+`store_pipeline` and its dependencies to enable that test. Tests that need
+missing inputs skip. Host checks stop before PTX generation or GPU execution.
 
 ## Native validation
 
 `python3 -B bundle.py /path/to/empty-stage` packages the Python module, a
-checksum-pinned [kernel source](../experiments/glm53-prefill-ir/tma_kernel.py),
-the existing static ARM64 optimizer, and the correctness check. Preserve the
+checksum-pinned [kernel source](../kernels/tma_kernel.py),
+the pinned static ARM64 optimizer and the correctness check. The default
+optimizer path is `../passes/.local/tma-scale-opt-linux-arm64`. Use
+`--optimizer /path/to/binary` to select another location. The binary must
+match the recorded SHA-256 in [bundle.py](bundle.py). Preserve the
 optimizer's executable bit when transferring the bundle. On a Slurm cluster with
-GH200 nodes and the container engine, set `LIMMAT_IMAGE` to a container with
+GH200 nodes and the container engine, set `SIMPLON_IMAGE` to a container with
 vLLM 0.31.0 and Triton 3.7.1, then submit `sbatch check.sbatch` from the staged
 directory. It requests one GPU for up to 15 minutes.
 
@@ -102,8 +109,11 @@ scales with warp stores, and compiler scales with direct stores. Each compares
 gate/up, activation, down and sum bitwise with the installed operation, first
 eagerly and then in a CUDA graph, including replay with changed routes. The
 job keeps four small JSON files and a manifest under
-`$LIMMAT_RESULTS/limmat/compiler-check/<job>` (default `$SCRATCH`). Caches stay in node-local
-temporary directories. A failure in one case leaves the other results usable.
+`$SIMPLON_RESULTS/simplon/compiler-check/<job>`. Set `SIMPLON_RESULTS` to a
+scratch directory visible to the container. It defaults to `$SCRATCH`.
+For compatibility, the launcher still accepts `LIMMAT_IMAGE` and
+`LIMMAT_RESULTS` when their Simplon equivalents are unset or empty.
+Caches stay in node-local temporary directories. A failure in one case leaves the other results usable.
 This is a correctness test with synthetic data and no model download. The
 earlier store job remains the timing comparison. A server integration and
 a change in request latency have yet to be demonstrated.

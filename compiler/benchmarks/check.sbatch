@@ -15,11 +15,11 @@ ulimit -c 0
 if [[ ${1:-} != --worker ]]; then
     cd "${SLURM_SUBMIT_DIR:?}"
     sha256sum --check SHA256SUMS
-    # Results go under LIMMAT_RESULTS (default: $SCRATCH). LIMMAT_IMAGE names the
-    # container image with vLLM 0.31.0 and Triton 3.7.1.
-    base=${LIMMAT_RESULTS:-${SCRATCH:?Set LIMMAT_RESULTS or SCRATCH}}
-    : "${LIMMAT_IMAGE:?Set LIMMAT_IMAGE to the container image}"
-    out=$base/limmat/compiler-check/${SLURM_JOB_ID:?}
+    # Keep existing launch environments working during the rename.
+    base=${SIMPLON_RESULTS:-${LIMMAT_RESULTS:-${SCRATCH:?Set SIMPLON_RESULTS or SCRATCH}}}
+    export SIMPLON_IMAGE=${SIMPLON_IMAGE:-${LIMMAT_IMAGE:-}}
+    : "${SIMPLON_IMAGE:?Set SIMPLON_IMAGE to the container image}"
+    out=$base/simplon/compiler-check/${SLURM_JOB_ID:?}
     mkdir -p "$(dirname "$out")"
     mkdir "$out"
     echo "Run directory: $out"
@@ -30,7 +30,7 @@ base, out, kit = map(Path, sys.argv[1:])
 fs = os.statvfs(out)
 if fs.f_bavail * fs.f_frsize < 1024**2 or (fs.f_files and fs.f_favail < 20):
     raise SystemExit("Insufficient result storage")
-image = os.environ["LIMMAT_IMAGE"]
+image = os.environ["SIMPLON_IMAGE"]
 q = json.dumps
 (out/"edf.toml").write_text(f'image = {q(image)}\nwritable = true\nentrypoint = false\n'
     f'mounts = [{q(str(base)+":"+str(base))}]\nworkdir = {q(str(kit))}\n')

@@ -9,17 +9,16 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import MagicMock, patch
 
-from cscs_kernels import Declined, Pipeline, Projection, Tools, plan, wrap
-from cscs_kernels.pipeline import digest
-from cscs_kernels.triton_backend import inspection
-from cscs_kernels.vllm import CONFIG, Operator
+from simplon import Declined, Pipeline, Projection, Tools, plan, wrap
+from simplon.pipeline import digest
+from simplon.triton_backend import inspection
+from simplon.vllm import CONFIG, VERSIONS, Operator
 from replay import replay
 
-ROOT = Path(os.getenv("CSCS_ROOT", Path(__file__).resolve().parents[2]))
-EX = ROOT / "experiments"
-BIN = EX / "glm53-uniform-scale/registered/.local"
+ROOT = Path(__file__).resolve().parents[2]
+BIN = Path(os.getenv("SIMPLON_TOOLS", ROOT / "passes/.local"))
 TOOLS = Tools(BIN / "tma-scale-opt", BIN / "tma-lower")
-RUN = ROOT / "reviews/tma-scale/4201625"
+RUN = Path(os.getenv("SIMPLON_ARCHIVE", ROOT / ".local/archive"))
 HAVE_IR = (RUN / "uniform.json").exists() and TOOLS.optimizer.exists() and TOOLS.lower.exists()
 
 
@@ -32,11 +31,20 @@ class Contracts(unittest.TestCase):
     def test_disabled_and_unavailable(self):
         stock = MagicMock()
         self.assertIs(wrap(stock), stock)
-        with patch("cscs_kernels.vllm.version", return_value="unrecognized"):
+        with patch("simplon.vllm.version", return_value="unrecognized"):
             adapter = wrap(stock, scales="compiler")
             self.assertIs(adapter(3, sample=True), stock.return_value)
             stock.assert_called_once_with(3, sample=True)
             with self.assertRaises(Declined):
+                wrap(stock, scales="compiler", strict=True)
+
+    def test_newer_vllm_requires_revalidation(self):
+        versions = dict(VERSIONS, vllm="0.35.0")
+        stock = MagicMock()
+        with patch("simplon.vllm.version", side_effect=versions.__getitem__):
+            self.assertIs(wrap(stock, scales="compiler")(3), stock.return_value)
+            stock.assert_called_once_with(3)
+            with self.assertRaisesRegex(Declined, "Unsupported software versions"):
                 wrap(stock, scales="compiler", strict=True)
 
     def test_plans(self):
@@ -49,6 +57,7 @@ class Contracts(unittest.TestCase):
         self.assertEqual(len(keys), 12)
         pipeline = plan(Projection.W2, "compiler")
         k = pipeline.key(NS(identity="x"), dict(grid=22144))
+        self.assertTrue(k[0].startswith("simplon:"))
         self.assertNotEqual(k, pipeline.key(NS(identity="y"), dict(grid=22144)))
         self.assertNotEqual(k, pipeline.key(NS(identity="x"), dict(grid=22145)))
 
@@ -117,12 +126,12 @@ class Adapter(unittest.TestCase):
                            "triton": triton, "triton.tools.tensor_descriptor": desc})
         mocks.start()
         self.addCleanup(mocks.stop)
-        spec = importlib.util.spec_from_file_location("tma_kernel", EX / "glm53-prefill-ir/tma_kernel.py")
+        spec = importlib.util.spec_from_file_location("tma_kernel", ROOT / "kernels/tma_kernel.py")
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
         self.op = Operator(self.stock, self.module, TOOLS, "compiler", "direct", False)
         self.runner = MagicMock()
-        pre = patch("cscs_kernels.vllm.prepare", return_value=(self.runner, {}))
+        pre = patch("simplon.vllm.prepare", return_value=(self.runner, {}))
         self.pre = pre.start()
         self.addCleanup(pre.stop)
 
@@ -179,7 +188,7 @@ class Adapter(unittest.TestCase):
 
     @unittest.skipUnless(HAVE_IR, "Private archive and SM90 host tools required")
     def test_full_hook_and_corrupt_cache(self):
-        from cscs_kernels.triton_backend import prepare
+        from simplon.triton_backend import prepare
         self.pre.side_effect = prepare
         self.op.strict = True
         owner = self
@@ -227,13 +236,19 @@ class Adapter(unittest.TestCase):
 
 @unittest.skipUnless(HAVE_IR, "Private archive and SM90 host tools required")
 class Archived(unittest.TestCase):
-    def test_replay_and_existing_store_kit(self):
-        with patch.object(sys, "path", [str(EX / p) for p in ("glm53-moe-store", "glm53-tma-scale",
-                          "glm53-uniform-scale/registered")] + sys.path):
+    @classmethod
+    def setUpClass(cls):
+        cls.cases = list(replay(RUN, TOOLS))
+
+    def test_replay_matrix(self):
+        self.assertEqual(len(self.cases), 14)
+
+    @unittest.skipUnless(os.getenv("SIMPLON_STORE_PATH"), "Optional reference store modules required")
+    def test_reference_stores(self):
+        paths = os.environ["SIMPLON_STORE_PATH"].split(os.pathsep)
+        with patch.object(sys, "path", paths + sys.path):
             import store_pipeline
-            cases = list(replay(RUN, TOOLS))
-            self.assertEqual(len(cases), 14)
-            for name, scales, layout, gpu in cases:
+            for name, scales, layout, gpu in self.cases:
                 if scales == "manual" and layout != "original":
                     archived = (RUN / f"uniform-{name}_T.ttgir").read_text()
                     reference = store_pipeline.change_layout(archived, name, layout + "_store")

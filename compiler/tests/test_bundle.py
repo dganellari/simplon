@@ -10,20 +10,20 @@ import unittest
 
 from bundle import package
 
-ROOT = Path(os.getenv("CSCS_ROOT", Path(__file__).resolve().parents[2]))
-EX = ROOT / "experiments"
+ROOT = Path(__file__).resolve().parents[2]
+BIN = Path(os.getenv("SIMPLON_TOOLS", ROOT / "passes/.local"))
+OPT = BIN / "tma-scale-opt-linux-arm64"
 
 
-@unittest.skipUnless((EX / "glm53-uniform-scale/registered/.local/tma-scale-opt-linux-arm64").exists(),
-                     "Requires the pinned ARM64 executable")
+@unittest.skipUnless(OPT.is_file(), "Requires the pinned ARM64 executable")
 class Bundle(unittest.TestCase):
     def test_package_and_worker_failure(self):
         with TemporaryDirectory() as folder:
             out = Path(folder) / "stage"
-            package(out, EX)
+            package(out, OPT)
             with self.assertRaises(ValueError):
-                package(out, EX)
-            self.assertTrue(os.access(out / "cscs_kernels/tma-scale-opt", os.X_OK))
+                package(out, OPT)
+            self.assertTrue(os.access(out / "simplon/tma-scale-opt", os.X_OK))
             manifest = out / "SHA256SUMS"
             self.assertEqual(len(manifest.read_text().splitlines()), 9)
             for row in manifest.read_text().splitlines():
