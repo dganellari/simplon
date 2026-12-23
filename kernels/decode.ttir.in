@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, ETH Zurich (Swiss National Supercomputing Centre, CSCS)
+module {
+  tt.func public @$name(
+      %x: !tt.ptr<f8E4M3FN> {tt.divisibility = 16 : i32},
+      %w: $weight_type,
+      %sx: !tt.ptr<f32>, %sw: !tt.ptr<f32>, %ids: !tt.ptr<i32>,
+      %prob: !tt.ptr<f32>, %out: !tt.ptr<bf16> {tt.divisibility = 16 : i32}) {
+    %zero = arith.constant 0 : i32
+    %one = arith.constant 1 : i32
+    %experts = arith.constant 512 : i32
+    %tile = arith.constant $rows : i32
+    %chunk = arith.constant 32 : i32
+    %groups = arith.constant $groups : i32
+    %bands = arith.constant $bands : i32
+    %width = arith.constant $width : i32
+    %steps = arith.constant $steps : i32
+    %top = arith.constant $top : i32
+    %outputs = arith.constant $outputs : i32
+    %pid = tt.get_program_id x : i32
+    %route = arith.divui %pid, %bands : i32
+    %band = arith.remui %pid, %bands : i32
+    %ep = tt.addptr %ids, %route : !tt.ptr<i32>, i32
+    %expert = tt.load %ep : !tt.ptr<i32>
+    %valid = arith.cmpi ult, %expert, %experts : i32
+    scf.if %valid {
+      %token = arith.divui %route, %top : i32
+      %xoff = arith.muli %token, %width : i32
+      %xrow = tt.addptr %x, %xoff : !tt.ptr<f8E4M3FN>, i32
+      %xs = arith.muli %token, %steps : i32
+      %xsc = tt.addptr %sx, %xs : !tt.ptr<f32>, i32
+      %base = arith.muli %expert, %bands : i32
+      %slab = arith.addi %base, %band : i32
+      %group = arith.muli %slab, %groups : i32
+      %ws = arith.muli %group, %steps : i32
+      %wsc = tt.addptr %sw, %ws : !tt.ptr<f32>, i32
+      %n = arith.muli %band, %tile : i32
+      %rid = tt.make_range {start = 0 : i32, end = $rows : i32} : tensor<${rows}xi32>
+      %idx = tt.make_range {start = 0 : i32, end = 32 : i32} : tensor<32xi32>
+      %xbase = tt.splat %xrow : !tt.ptr<f8E4M3FN> -> tensor<32x!tt.ptr<f8E4M3FN>>
+      %xp = tt.addptr %xbase, %idx : tensor<32x!tt.ptr<f8E4M3FN>>, tensor<32xi32>
+$weight_base
+      %init = arith.constant dense<0.0> : tensor<${rows}x${cols}xf32>
+      %sum = scf.for %i = %zero to %steps step %one iter_args(%acc = %init) -> (tensor<${rows}x${cols}xf32>) : i32 {
+        %k = arith.muli %i, %chunk : i32
+        %kv = tt.splat %k : i32 -> tensor<32xi32>
+        %px = tt.addptr %xp, %kv : tensor<32x!tt.ptr<f8E4M3FN>>, tensor<32xi32>
+        %a = tt.load %px : tensor<32x!tt.ptr<f8E4M3FN>>
+        %v = tt.expand_dims %a {axis = 1 : i32} : tensor<32xf8E4M3FN> -> tensor<32x1xf8E4M3FN>
+        %vec = tt.broadcast %v : tensor<32x1xf8E4M3FN> -> tensor<32x${cols}xf8E4M3FN>
+$weight_load
+        %pa = tt.addptr %xsc, %i : !tt.ptr<f32>, i32
+        %sa = tt.load %pa : !tt.ptr<f32>
+        %ax = tt.splat %sa : f32 -> tensor<${rows}x${cols}xf32>
+$load_scale
+        %dot = tt.dot %block, %vec, %init, inputPrecision = tf32 {maxNumImpreciseAcc = 1073741824 : i32} : tensor<${rows}x32xf8E4M3FN> * tensor<32x${cols}xf8E4M3FN> -> tensor<${rows}x${cols}xf32>
+        %scaled_a = arith.mulf %dot, %ax : tensor<${rows}x${cols}xf32>
+        %scaled = arith.mulf %scaled_a, %bx : tensor<${rows}x${cols}xf32>
+        %next = arith.addf %acc, %scaled : tensor<${rows}x${cols}xf32>
+        scf.yield %next : tensor<${rows}x${cols}xf32>
+      }
+$apply_weight
+      %bf = arith.truncf $answer : tensor<${rows}x${cols}xf32> to tensor<${rows}x${cols}xbf16>
+      %offset = arith.muli %route, %outputs : i32
+      %start = arith.addi %offset, %n : i32
+      %y = tt.addptr %out, %start : !tt.ptr<bf16>, i32
+      %yp = tt.splat %y : !tt.ptr<bf16> -> tensor<${rows}x!tt.ptr<bf16>>
+      %row = tt.addptr %yp, %rid : tensor<${rows}x!tt.ptr<bf16>>, tensor<${rows}xi32>
+      %r = tt.expand_dims %row {axis = 1 : i32} : tensor<${rows}x!tt.ptr<bf16>> -> tensor<${rows}x1x!tt.ptr<bf16>>
+      %dest = tt.broadcast %r : tensor<${rows}x1x!tt.ptr<bf16>> -> tensor<${rows}x${cols}x!tt.ptr<bf16>>
+      %cols = tt.make_range {start = 0 : i32, end = $cols : i32} : tensor<${cols}xi32>
+      %zeros = arith.constant dense<0> : tensor<${cols}xi32>
+      %first = arith.cmpi eq, %cols, %zeros : tensor<${cols}xi32>
+      %firstrow = tt.expand_dims %first {axis = 0 : i32} : tensor<${cols}xi1> -> tensor<1x${cols}xi1>
+      %mask = tt.broadcast %firstrow : tensor<1x${cols}xi1> -> tensor<${rows}x${cols}xi1>
+      tt.store %dest, %bf, %mask : tensor<${rows}x${cols}x!tt.ptr<bf16>>
+    }
+    tt.return
+  }
+}
